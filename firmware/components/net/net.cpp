@@ -280,6 +280,10 @@ void wifi_mode(bool sta, bool ap) {
             return;
         }
         g_wifi_started = true;
+        // No power saving: in modem sleep the radio wakes only at the access point's beacons, so
+        // every packet waits up to a beacon interval (pings of 100-800 ms). The dock is on mains power.
+        if (esp_err_t e = esp_wifi_set_ps(WIFI_PS_NONE); e != ESP_OK)
+            ESP_LOGW(TAG, "Wi-Fi power saving stays on: %s", esp_err_to_name(e));
     } else if (sta && !was_sta) {
         try_connect();
     }
