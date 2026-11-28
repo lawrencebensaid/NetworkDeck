@@ -62,7 +62,7 @@ it again, also to add a second controller (say, Home Assistant next to Apple Hom
 
 ## Install
 
-Download `networkdeck-esp32p4-v<version>-full.bin` (or `networkdeck-esp32c6-v…` for an ESP32-C6 board) from the [latest release](../../releases/latest) and write it at
+Download `networkdeck-esp32p4-v<version>-full.bin` (`networkdeck-esp32p4-rev1-v…` for a P4 with an early v1.x chip and an ESP32-C6 Wi-Fi co-processor, `networkdeck-esp32c6-v…` for an ESP32-C6 board) from the [latest release](../../releases/latest) and write it at
 offset 0 over the board's Type-C port:
 
 ```sh
@@ -98,6 +98,12 @@ idf.py -B build-c6 -DIDF_TARGET=esp32c6 -DSDKCONFIG=sdkconfig.c6 build flash mon
 ```
 
 Chip-specific settings are in `firmware/sdkconfig.defaults.<chip>`.
+
+ESP32-P4 boards with an early chip (v1.x) and an ESP32-C6 Wi-Fi co-processor need their own build:
+
+```sh
+idf.py -B build-p4rev1 -DSDKCONFIG=sdkconfig.p4rev1 "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.p4-rev1" build
+```
 
 ## Development
 

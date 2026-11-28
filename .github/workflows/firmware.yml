@@ -86,10 +86,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Files are named networkdeck-<chip>-v<version> (networkdeck-esp32c6-v0.2.0-pr.4.19).
+        # Files are named networkdeck-<name>-v<version> (networkdeck-esp32c6-v0.2.0-pr.4.19).
         include:
-          - { chip: esp32p4, dir: build, args: "", board: "the Waveshare ESP32-P4-NANO" }
-          - { chip: esp32c6, dir: build-c6, args: "-B build-c6 -DIDF_TARGET=esp32c6 -DSDKCONFIG=sdkconfig.c6", board: "ESP32-C6 boards (web interface only: no USB host)" }
+          - { name: esp32p4, chip: esp32p4, dir: build, args: "", board: "the Waveshare ESP32-P4-NANO (chip v3.x, ESP32-C5 Wi-Fi)" }
+          - { name: esp32p4-rev1, chip: esp32p4, dir: build-p4rev1, args: "-B build-p4rev1 -DSDKCONFIG=sdkconfig.p4rev1", defaults: "sdkconfig.defaults;sdkconfig.defaults.p4-rev1", board: "ESP32-P4 boards with an early chip (v1.x) and an ESP32-C6 Wi-Fi co-processor" }
+          - { name: esp32c6, chip: esp32c6, dir: build-c6, args: "-B build-c6 -DIDF_TARGET=esp32c6 -DSDKCONFIG=sdkconfig.c6", board: "ESP32-C6 boards (web interface only: no USB host)" }
     env:
       NETWORKDECK_VERSION: ${{ needs.plan.outputs.version }}
     defaults:
@@ -101,14 +102,19 @@ jobs:
         working-directory: firmware
         run: |
           . "$IDF_PATH/export.sh" > /dev/null
-          idf.py ${{ matrix.args }} build
+          # A defaults list has semicolons: quoted, so the shell doesn't split the command there.
+          if [ -n "${{ matrix.defaults }}" ]; then
+            idf.py ${{ matrix.args }} "-DSDKCONFIG_DEFAULTS=${{ matrix.defaults }}" build
+          else
+            idf.py ${{ matrix.args }} build
+          fi
       - name: Package
         id: package
         working-directory: firmware
         run: |
           apt-get update -qq > /dev/null 2>&1; apt-get install -y -qq --no-install-recommends zip > /dev/null 2>&1 || true
           . "$IDF_PATH/export.sh" > /dev/null
-          name=networkdeck-${{ matrix.chip }}-v$NETWORKDECK_VERSION
+          name=networkdeck-${{ matrix.name }}-v$NETWORKDECK_VERSION
           b=${{ matrix.dir }}
           dist=$GITHUB_WORKSPACE/dist
           mkdir -p "$dist/$name"
@@ -129,7 +135,7 @@ jobs:
           Later updates: drop $name.bin (not -full) on Settings → Firmware in the dock's web interface.
           TXT
           (cd "$dist" && zip -qr "$name.zip" "$name" && rm -rf "$name")
-          (cd "$dist" && sha256sum * > SHA256SUMS-${{ matrix.chip }})
+          (cd "$dist" && sha256sum * > SHA256SUMS-${{ matrix.name }})
           echo "name=$name" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
@@ -158,7 +164,7 @@ jobs:
           {
             awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {f=1; next} f && /^## / {exit} f' CHANGELOG.md
             echo
-            echo "Firmware $v. Take the files for your chip: \`networkdeck-esp32p4-v$v*\` for the Waveshare ESP32-P4-NANO (PoE), \`networkdeck-esp32c6-v$v*\` for ESP32-C6 boards (web interface only: no USB host for a Stream Deck)."
+            echo "Firmware $v. Take the files for your board (Settings → Firmware in the web interface names them): \`networkdeck-esp32p4-v$v*\` for the Waveshare ESP32-P4-NANO (PoE), \`networkdeck-esp32p4-rev1-v$v*\` for ESP32-P4 boards with an early chip (v1.x) and an ESP32-C6 Wi-Fi co-processor, \`networkdeck-esp32c6-v$v*\` for ESP32-C6 boards (web interface only: no USB host for a Stream Deck)."
             echo
             echo '- `…-full.bin`: everything, to write at 0x0 over USB (the first install).'
             echo '- `….bin`: the app alone, to drop on Settings → Firmware for an update.'

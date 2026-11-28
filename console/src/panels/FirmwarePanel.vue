@@ -20,8 +20,17 @@ const PROJECT = "deck32" /* esp_app_desc_t.project_name of this firmware */
 /* esp_image_header_t.chip_id (byte 12) of the chips there are builds for */
 const CHIP_IDS: Record<number, string> = { 13: "ESP32-C6", 9: "ESP32-S3", 18: "ESP32-P4", 23: "ESP32-C5" }
 
-/* Release files are named networkdeck-<chip>-v<version>[-full].bin: the one this dock takes. */
-const chipTag = computed(() => (store.system?.chip ?? "ESP32-P4").toLowerCase().replace("-", ""))
+/* This dock's chip revision as ESP-IDF counts it: "v1.0" is 100, "v3.2" is 302. */
+const revision = computed(() => {
+  const m = /^v(\d+)\.(\d+)/.exec(store.system?.revision ?? "")
+  return m ? Number(m[1]) * 100 + Number(m[2]) : null
+})
+/* Release files are named networkdeck-<build>-v<version>[-full].bin: the one this dock takes. P4
+ * chips before v3 have their own build (ESP-IDF can't make one image for both). */
+const chipTag = computed(() => {
+  const chip = (store.system?.chip ?? "ESP32-P4").toLowerCase().replace("-", "")
+  return chip === "esp32p4" && revision.value !== null && revision.value < 300 ? "esp32p4-rev1" : chip
+})
 const fileHint = computed(() => `networkdeck-${chipTag.value}-v<version>.bin`)
 
 const file = ref<File | null>(null)
@@ -57,6 +66,13 @@ async function inspect(f: File) {
   const mine = store.system?.chip
   if (mine && chip !== mine) {
     problem.value = `This image is for the ${chip}; this dock is an ${mine}. Use ${fileHint.value}.`
+    return
+  }
+  /* esp_image_header_t: min_chip_rev_full at byte 15, max_chip_rev_full at 17 */
+  const min = view.getUint16(15, true)
+  const max = view.getUint16(17, true)
+  if (revision.value !== null && (revision.value < min || revision.value > max)) {
+    problem.value = `This image is for ${mine ?? chip} chips v${Math.floor(min / 100)}.${min % 100} to v${Math.floor(max / 100)}.${max % 100}; this one is ${store.system?.revision}. Use ${fileHint.value}.`
     return
   }
   const project = cstr(head.subarray(80, 112))
