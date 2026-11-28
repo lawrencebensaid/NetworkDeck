@@ -177,7 +177,11 @@ std::string system_json() {
         net::chip_name(), chip.revision / 100, chip.revision % 100, chip.cores, CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
         static_cast<unsigned>(flash), static_cast<unsigned>(psram),
 #if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_SLAVE_IDF_TARGET_ESP32C6
+        "ESP32-P4 board", "ESP32-C6 co-processor (esp-hosted)",
+#else
         "Waveshare ESP32-P4-NANO", "ESP32-C5 co-processor (esp-hosted)",
+#endif
 #else
         "", "",
 #endif

@@ -1,0 +1,7 @@
+# ESP32-P4 boards with an early chip (revision v1.x) and an ESP32-C6 Wi-Fi co-processor. ESP-IDF
+# builds either for P4 revisions below 3.0 or for 3.0 and later, never both, and esp-hosted refuses a
+# co-processor other than the one it was built for. Read after sdkconfig.defaults.esp32p4:
+#   idf.py -B build-p4rev1 -DSDKCONFIG=sdkconfig.p4rev1 "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.p4-rev1" build
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y

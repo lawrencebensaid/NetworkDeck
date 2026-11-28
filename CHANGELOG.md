@@ -7,6 +7,11 @@ adds a line under "Unreleased"; the release that raises `VERSION` renames that s
 ## Unreleased
 
 ### Fixed
+- Over Wi-Fi the dock answered slowly (pings of 100–800 ms): Wi-Fi power saving is off now, so packets
+  no longer wait for the radio to wake.
+- Firmware for ESP32-P4 boards with an early chip (v1.x) and an ESP32-C6 Wi-Fi co-processor:
+  `networkdeck-esp32p4-rev1-v…`. The other P4 build doesn't run on those boards. Settings → Firmware
+  names the file your board takes and refuses one for another chip revision.
 - Wi-Fi search found nothing while the setup hotspot was running, which is exactly when you need it.
 - A dock reached over its setup hotspot with no Wi-Fi saved opens on the Wi-Fi list after sign-in,
   instead of an empty console.
