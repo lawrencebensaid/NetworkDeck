@@ -44,6 +44,7 @@ Hotspot g_hotspot;
 bool g_host = false;
 std::vector<bool> g_keys;
 uint32_t g_drawn_version = 0;
+bool g_refresh_first_key = false;
 std::vector<uint32_t> g_drawn;  // per-key image hash; 0 = must draw
 std::vector<std::vector<uint8_t>> g_images;  // dock screens: last image sent per key
 // The host's images, reassembled from its write reports, with a version per key for the web page.
@@ -139,8 +140,15 @@ void draw() {
         set_brightness = !g_brightness_set;
         brightness = g_brightness;
         g_brightness_set = true;
+        // The Plus can corrupt its first JPEG during startup even when USB reports
+        // success. Re-encode key zero once after the initial page, using current UI state.
+        const bool refresh = g_refresh_first_key && g_drawn[0] != 0;
+        if (refresh) {
+            g_drawn[0] = 0;
+            g_refresh_first_key = false;
+        }
         // Avoid allocating and hashing the entire Plus display on every 20 ms tick.
-        if (!set_brightness && g_drawn_version == g_ui->version()) return;
+        if (!refresh && !set_brightness && g_drawn_version == g_ui->version()) return;
         g_drawn_version = g_ui->version();
         for (int k = 0; k < m->keys() + m->dials; ++k) {
             const bool strip = k >= m->keys();
@@ -246,6 +254,7 @@ void deck_attached(uint16_t pid) {
     g_ui->set_hotspot(g_hotspot);
     g_keys.assign(g_model->keys(), false);
     g_drawn.assign(g_model->keys() + g_model->dials, 0);
+    g_refresh_first_key = g_model->dials > 0;
     g_images.assign(g_model->keys(), {});
     g_host_keys.assign(g_model->keys(), HostKey{});
     g_dock_version.assign(g_model->keys(), 0);
