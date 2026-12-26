@@ -177,7 +177,9 @@ std::string system_json() {
         net::chip_name(), chip.revision / 100, chip.revision % 100, chip.cores, CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
         static_cast<unsigned>(flash), static_cast<unsigned>(psram),
 #if CONFIG_IDF_TARGET_ESP32P4
-#if CONFIG_SLAVE_IDF_TARGET_ESP32C6
+#ifdef DECK32_P4_ETH
+        "Waveshare ESP32-P4-ETH", "",
+#elif CONFIG_SLAVE_IDF_TARGET_ESP32C6
         "ESP32-P4 board", "ESP32-C6 co-processor (esp-hosted)",
 #else
         "Waveshare ESP32-P4-NANO", "ESP32-C5 co-processor (esp-hosted)",
@@ -233,6 +235,9 @@ void publish_net(const net::Status& s) {
     n.ip4 = to_ui(cfg.ip);
     n.mask = to_ui(cfg.mask);
     n.gateway = to_ui(cfg.gateway);
+#ifdef DECK32_P4_ETH
+    n.wifi_supported = false;
+#endif
     n.wifi_on = s.wifi_enabled;
     n.wifi_ssid = s.wifi_ssid;
     deck_ui::set_net(n);

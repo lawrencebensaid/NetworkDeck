@@ -21,6 +21,7 @@ struct Model {
     bool x_flip, y_flip, rotate, bgr;
     int key_data_offset;  // where key states start in an input report, after the report id
     int bmp_ppm;
+    int dials = 0;  // Plus has one 200x100 strip region per dial
 
     int keys() const { return cols * rows; }
 };
@@ -32,6 +33,7 @@ const Model* find_model(uint16_t pid);
 std::vector<uint8_t> transform(const Model& m, const Canvas& key);
 // A 54-byte BITMAPINFOHEADER BMP around `pixels` (gen1 decks).
 std::vector<uint8_t> bmp(const Model& m, const std::vector<uint8_t>& pixels);
+// Indices after the last key address the Plus strip regions from left to right.
 // Split an encoded image into the deck's 1024-byte image write reports.
 std::vector<std::vector<uint8_t>> image_reports(const Model& m, int key, const std::vector<uint8_t>& image);
 // Feature report that sets brightness (0..100).

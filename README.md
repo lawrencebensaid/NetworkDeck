@@ -7,7 +7,7 @@ network, so your profiles and plugins run unchanged — no laptop next to the de
 ![The web interface: the Stream Deck live, as the app draws it](docs/screenshots/console-light.png)
 
 - **Works with:** the Stream Deck app (macOS, tested with 7.6), Bitfocus Companion and anything built
-  on `@elgato-stream-deck/tcp`. Decks: Stream Deck MK.2 (tested); the Mini's screens are in place.
+  on `@elgato-stream-deck/tcp`. Decks: Stream Deck MK.2 (tested); Mini and Stream Deck + (0x0084) have dock screens.
 - **Network:** Ethernet with PoE, Wi-Fi when there's no cable, and a setup hotspot (QR code on the
   deck) when there's nothing to join.
 - **On the deck** while no app is connected: IP address, network, firmware, DHCP/static, an on-deck
@@ -76,6 +76,16 @@ Later updates: drop `networkdeck-<chip>-v<version>.bin` (without `-full`) on Set
 Everything the web interface does is a small REST API, for scripts and other tools: make an API key in
 Settings → API keys and send it as `Authorization: Bearer …`. The endpoints are in [docs/api.md](docs/api.md).
 
+## Stream Deck +
+
+The dock shows eight 120 × 120 keys and a status strip with the link, IP address, addressing mode
+and firmware version. In the static network editor, turn each dial to change its octet. Press the
+dial, tap its region of the strip or press the corresponding top key to select an octet. The lower
+row cancels, increments, decrements or accepts the current field. Confirmations use the lower corners.
+
+When the app has control, it receives the original key, dial and touch reports and can draw on the
+entire strip. The console mirrors the eight keys. Matter exposes those same eight buttons.
+
 ## Build
 
 ESP-IDF v6.1. From `firmware/`: `idf.py build flash monitor`. The first configure downloads
@@ -95,6 +105,21 @@ interface; no Stream Deck, the C6 has no USB host):
 
 ```sh
 idf.py -B build-c6 -DIDF_TARGET=esp32c6 -DSDKCONFIG=sdkconfig.c6 build flash monitor
+```
+
+For the Waveshare ESP32-P4-Module with a revision 3.1 or later P4 and onboard ESP32-C6,
+use this build. The default NANO build expects a C5 and aborts when it detects the C6.
+Use a 2.4 GHz network for setup.
+
+```sh
+idf.py -B build-module -DSDKCONFIG=sdkconfig.module "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.p4-module" build flash monitor
+```
+
+For a Waveshare ESP32-P4-ETH (revision 3.1 or later), use the Ethernet-only build.
+This skips the NANO's Wi-Fi co-processor connection and hides Wi-Fi setup on the deck.
+
+```sh
+idf.py -B build-eth -DDECK32_P4_ETH=ON build
 ```
 
 Chip-specific settings are in `firmware/sdkconfig.defaults.<chip>`.
