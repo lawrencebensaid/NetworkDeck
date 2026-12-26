@@ -231,8 +231,7 @@ void Ui::step(int delta) {
 Ui::Slot Ui::slot(int key) const {
     const bool big = m_.cols >= 5;
     if (prompt_.active) {
-        if (big) return key == 10 ? Slot{Role::Cancel} : key == 14 ? Slot{Role::Ok} : Slot{};
-        return key == 3 ? Slot{Role::Cancel} : key == 5 ? Slot{Role::Ok} : Slot{};
+        return key == m_.keys() - m_.cols ? Slot{Role::Cancel} : key == m_.keys() - 1 ? Slot{Role::Ok} : Slot{};
     }
     // Every page fits the Mini: three keys wide, two rows. Larger decks add to the right.
     const int col = key % m_.cols, row = key / m_.cols;
@@ -247,14 +246,15 @@ Ui::Slot Ui::slot(int key) const {
             // and Setup under them.
             return grid({Role::IpLabel, Role::IpHead, Role::IpTail}, {Role::Firmware, Role::Mode, Role::Setup});
         case Page::Setup:
+            if (!net_.wifi_supported && col == 2) return {};
             return grid({Role::Back, Role::PickEthernet, Role::PickWifi}, {Role::Blank, Role::EthStatus, Role::WifiStatus});
         case Page::Ethernet:
             return grid({Role::Back, Role::Mode, Role::StaticIp}, {Role::Blank, Role::EthStatus, Role::Address});
         case Page::Wifi:
             // The Mini has no fourth column: the address takes the saved network's key while the
             // hotspot is up.
-            if (big && key == at(1, 3)) return {Role::HotspotUrl};
-            return grid({Role::Back, Role::WifiToggle, !big && hotspot_.active ? Role::HotspotUrl : Role::SavedNetwork},
+            if (m_.cols >= 4 && key == at(1, 3)) return {Role::HotspotUrl};
+            return grid({Role::Back, Role::WifiToggle, m_.cols < 4 && hotspot_.active ? Role::HotspotUrl : Role::SavedNetwork},
                         {Role::Qr, Role::HotspotName, Role::HotspotPassword});
         case Page::Editor:
             break;
@@ -267,6 +267,11 @@ Ui::Slot Ui::slot(int key) const {
         if (key == 13) return {Role::Down};
         if (key == 14) return {Role::Ok};
         return {};
+    }
+    if (m_.dials) {
+        if (row == 0) return {Role::Octet, col};
+        static const Role controls[] = {Role::Cancel, Role::Up, Role::Down, Role::Ok};
+        return {controls[col]};
     }
     static const Role kMiniEdit[] = {Role::Field, Role::Octet, Role::Up, Role::Cancel, Role::Ok, Role::Down};
     return key < 6 ? Slot{kMiniEdit[key], octet_} : Slot{};
@@ -314,7 +319,7 @@ UiEvent Ui::press(const Slot& s, uint32_t now) {
             ev.yes = !net_.wifi_on;
             break;
         case Role::Octet:
-            octet_ = m_.cols >= 5 ? s.arg : (octet_ + 1) % 4;
+            octet_ = m_.cols >= 4 ? s.arg : (octet_ + 1) % 4;
             touch();
             break;
         case Role::Up:
@@ -343,6 +348,43 @@ UiEvent Ui::press(const Slot& s, uint32_t now) {
             break;
     }
     return ev;
+}
+
+// Only the editor consumes Plus controls. Confirmations always require a key.
+void Ui::on_controls(const uint8_t* r, size_t len) {
+    if (!m_.dials || prompt_.active || page_ != Page::Editor || len < 9 || r[0] != 1) return;
+    if (r[1] == 3 && r[4] <= 1) {
+        for (int i = 0; i < m_.dials; ++i) {
+            if (!r[5 + i]) continue;
+            octet_ = i;
+            if (r[4]) step(static_cast<int8_t>(r[5 + i]));
+            else touch();
+        }
+    } else if (r[1] == 2 && len >= 10 && r[4] == 1) {
+        const int x = r[6] | (r[7] << 8), y = r[8] | (r[9] << 8);
+        if (x < 800 && y < 100) {
+            octet_ = x / 200;
+            touch();
+        }
+    }
+}
+
+void Ui::render_strip(int dial, Canvas& c) const {
+    c.fill(color::kBlack);
+    if (prompt_.active) {
+        if (dial == 0 || dial == 3)
+            c.text_centered(kLargeFont, 100, 38, dial ? "Confirm" : "Cancel", dial ? color::kGreen : color::kRed);
+    } else if (page_ == Page::Editor) {
+        static const char* names[] = {"IP address", "Subnet mask", "Gateway"};
+        c.round_rect(3, 4, 194, 92, 12, dial == octet_ ? color::kBlue : color::kPanel);
+        c.text_centered(kMediumFont, 100, 19, names[field_], color::kWhite);
+        c.text_centered(kLargeFont, 100, 52, std::to_string(edit_[field_][dial]), color::kWhite);
+    } else {
+        const char* labels[] = {"Link", "IP address", "Mode", "Firmware"};
+        const std::string values[] = {net_.link, net_.ip.empty() ? "-" : net_.ip, net_.dhcp ? "DHCP" : "Static", net_.firmware};
+        c.text_centered(kMediumFont, 100, 19, labels[dial], color::kLabel);
+        c.text_centered(Canvas::fit(values[dial], 192), 100, 52, values[dial], color::kWhite);
+    }
 }
 
 UiEvent Ui::on_key(int key, bool down, uint32_t now_ms) {
@@ -405,7 +447,7 @@ void Ui::render(int key, Canvas& c) const {
         auto lines = wrap(prompt_.text, f, k - 8);
         const int per_key = 3;
         const int chunks = (static_cast<int>(lines.size()) + per_key - 1) / per_key;
-        const int text_keys = big ? 10 : 3;
+        const int text_keys = m_.keys() - m_.cols;
         const int start = chunks <= m_.cols ? (m_.cols - chunks) / 2 : 0;
         const int i = key - start;
         if (key < text_keys && i >= 0 && i < chunks) {
@@ -508,8 +550,8 @@ void Ui::render(int key, Canvas& c) const {
             break;
         }
         case Role::Octet: {
-            const int i = big ? s.arg : octet_;
-            const bool sel = big ? i == octet_ : true;
+            const int i = m_.cols >= 4 ? s.arg : octet_;
+            const bool sel = i == octet_;
             pill(c, sel ? color::kBlue : color::kPanel, std::to_string(edit_[field_][i]), kLargeFont, color::kWhite);
             break;
         }

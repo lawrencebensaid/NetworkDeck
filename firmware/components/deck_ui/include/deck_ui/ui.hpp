@@ -19,6 +19,7 @@ struct NetInfo {
     std::string ip;                 // empty while there is no address
     std::string firmware;
     bool dhcp = true;
+    bool wifi_supported = true;
     bool wifi_on = true;            // the Wi-Fi setting
     std::string wifi_ssid;          // the saved network, empty if none
     Ip4 ip4{192, 168, 1, 50}, mask{255, 255, 255, 0}, gateway{192, 168, 1, 1};  // static settings
@@ -54,6 +55,8 @@ public:
 
     // Increments whenever anything visible changes.
     uint32_t version() const { return version_; }
+    void on_controls(const uint8_t* report, size_t len);
+    void render_strip(int dial, Canvas& c) const;
     void render(int key, Canvas& c) const;
 
     static constexpr uint32_t kPromptTimeoutMs = 30000;

@@ -43,6 +43,7 @@ NetInfo g_net;
 Hotspot g_hotspot;
 bool g_host = false;
 std::vector<bool> g_keys;
+uint32_t g_drawn_version = 0;
 std::vector<uint32_t> g_drawn;  // per-key image hash; 0 = must draw
 std::vector<std::vector<uint8_t>> g_images;  // dock screens: last image sent per key
 // The host's images, reassembled from its write reports, with a version per key for the web page.
@@ -98,21 +99,21 @@ bool encode(const Model& m, const Canvas& key, std::vector<uint8_t>& out) {
         ecfg.timeout_ms = 100;
         if (jpeg_new_encoder_engine(&ecfg, &g_jpeg) != ESP_OK) return false;
         jpeg_encode_memory_alloc_cfg_t in{JPEG_ENC_ALLOC_INPUT_BUFFER}, outc{JPEG_ENC_ALLOC_OUTPUT_BUFFER};
-        g_jpeg_in = static_cast<uint8_t*>(jpeg_alloc_encoder_mem(96 * 96 * 3, &in, &g_jpeg_in_cap));
+        g_jpeg_in = static_cast<uint8_t*>(jpeg_alloc_encoder_mem(200 * 100 * 3, &in, &g_jpeg_in_cap));
         g_jpeg_out = static_cast<uint8_t*>(jpeg_alloc_encoder_mem(32 * 1024, &outc, &g_jpeg_out_cap));
         if (!g_jpeg_in || !g_jpeg_out) return false;
     }
     // The encoder's "RGB888" input is BGR24 in memory.
     const size_t n = px.size();
-    if (n > g_jpeg_in_cap) return false;
+    if (!g_jpeg_in || !g_jpeg_out || n > g_jpeg_in_cap) return false;
     for (size_t i = 0; i < n; i += 3) {
         g_jpeg_in[i] = px[i + 2];
         g_jpeg_in[i + 1] = px[i + 1];
         g_jpeg_in[i + 2] = px[i];
     }
     jpeg_encode_cfg_t cfg{};
-    cfg.width = static_cast<uint32_t>(m.key_px);
-    cfg.height = static_cast<uint32_t>(m.key_px);
+    cfg.width = static_cast<uint32_t>(key.width());
+    cfg.height = static_cast<uint32_t>(key.height());
     cfg.src_type = JPEG_ENCODE_IN_FORMAT_RGB888;
     cfg.sub_sample = JPEG_DOWN_SAMPLING_YUV444;
     cfg.image_quality = 90;
@@ -138,9 +139,14 @@ void draw() {
         set_brightness = !g_brightness_set;
         brightness = g_brightness;
         g_brightness_set = true;
-        for (int k = 0; k < m->keys(); ++k) {
-            Canvas c(m->key_px, m->key_px);
-            g_ui->render(k, c);
+        // Avoid allocating and hashing the entire Plus display on every 20 ms tick.
+        if (!set_brightness && g_drawn_version == g_ui->version()) return;
+        g_drawn_version = g_ui->version();
+        for (int k = 0; k < m->keys() + m->dials; ++k) {
+            const bool strip = k >= m->keys();
+            Canvas c(strip ? 200 : m->key_px, strip ? 100 : m->key_px);
+            if (strip) g_ui->render_strip(k - m->keys(), c);
+            else g_ui->render(k, c);
             const uint32_t h = fnv(c.rgb());
             if (h != g_drawn[k]) {
                 g_drawn[k] = h;
@@ -156,10 +162,16 @@ void draw() {
     for (auto& [k, c] : todo) {
         if (!encode(*m, c, img)) {
             ESP_LOGW(TAG, "key %d: encode failed", k);
+            std::lock_guard<std::mutex> lock(g_mutex);
+            if (m == g_model) {
+                g_drawn[k] = 0;
+                g_drawn_version = 0;
+            }
             continue;
         }
         {
             std::lock_guard<std::mutex> lock(g_mutex);
+            if (m != g_model || !owns_locked()) return;
             if (k < static_cast<int>(g_images.size())) {
                 g_images[k] = img;
                 g_dock_version[k] = ++g_version_seq;
@@ -168,7 +180,10 @@ void draw() {
         for (const auto& r : image_reports(*m, k, img)) {
             if (!usb_bridge::write(r.data(), r.size(), pdMS_TO_TICKS(500))) {
                 std::lock_guard<std::mutex> lock(g_mutex);
-                if (k < static_cast<int>(g_drawn.size())) g_drawn[k] = 0;  // try again next time
+                if (m == g_model) {
+                    g_drawn[k] = 0;
+                    g_drawn_version = 0;
+                }
                 break;
             }
         }
@@ -230,7 +245,7 @@ void deck_attached(uint16_t pid) {
     g_ui->set_net(g_net);
     g_ui->set_hotspot(g_hotspot);
     g_keys.assign(g_model->keys(), false);
-    g_drawn.assign(g_model->keys(), 0);
+    g_drawn.assign(g_model->keys() + g_model->dials, 0);
     g_images.assign(g_model->keys(), {});
     g_host_keys.assign(g_model->keys(), HostKey{});
     g_dock_version.assign(g_model->keys(), 0);
@@ -276,6 +291,10 @@ void input(const uint8_t* report, size_t len) {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (!g_ui || !g_model) return;
         auto keys = key_states(*g_model, report, len);
+        if (keys.empty()) {
+            g_ui->on_controls(report, len);
+            return;
+        }
         if (keys.size() != g_keys.size()) return;
         const uint32_t t = now_ms();
         for (size_t k = 0; k < keys.size(); ++k) {

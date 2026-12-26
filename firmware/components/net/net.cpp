@@ -170,6 +170,10 @@ void dns_task(void*) {
 }
 
 bool wifi_init() {
+#ifdef DECK32_P4_ETH
+    ESP_LOGI(TAG, "ESP32-P4-ETH: Ethernet only");
+    return false;
+#endif
     g_sta_netif = esp_netif_create_default_wifi_sta();
     g_ap_netif = esp_netif_create_default_wifi_ap();
     {
@@ -194,7 +198,7 @@ bool wifi_init() {
     esp_wifi_set_storage(WIFI_STORAGE_RAM);
     // The C5 does 2.4 and 5 GHz: look for the saved network on both (a 5 GHz-only network is
     // otherwise never found).
-#if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_SOC_WIFI_SUPPORT_5G
+#if CONFIG_SLAVE_IDF_TARGET_ESP32C5 || CONFIG_SOC_WIFI_SUPPORT_5G
     wifi_band_mode_t band = WIFI_BAND_MODE_2G_ONLY;
     esp_wifi_get_band_mode(&band);
     if (band != WIFI_BAND_MODE_AUTO) {

@@ -1,0 +1,2 @@
+# Waveshare ESP32-P4-Module, P4 rev 3.x with onboard 2.4 GHz ESP32-C6.
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y

@@ -335,3 +335,64 @@ TEST_CASE("image reports split back into key, part, last and payload") {
     CHECK(c.g == 20);
     CHECK(std::string(css_transform(mk2())) == "rotate(180deg)");
 }
+
+TEST_CASE("Plus has eight upright JPEG keys and four LCD regions") {
+    const auto* m = find_model(0x0084);
+    REQUIRE(m);
+    CHECK(m->keys() == 8);
+    CHECK(m->key_px == 120);
+    CHECK(m->format == Model::Format::Jpeg);
+    CHECK(std::string(css_transform(*m)) == "none");
+    const auto parts = image_reports(*m, 11, std::vector<uint8_t>(1010, 0xab));
+    REQUIRE(parts.size() == 2);
+    const std::vector<uint8_t> header{2, 12, 88, 2, 0, 0, 200, 0, 100, 0, 1, 1, 0, 2, 0, 0};
+    CHECK(std::equal(header.begin(), header.end(), parts[1].begin()));
+    CHECK(parts[0][10] == 0);
+    CHECK(parts[1][17] == 0xab);
+    CHECK(parts[1][18] == 0);
+    ImagePart part;
+    CHECK_FALSE(parse_image_report(*m, parts[0].data(), 1024, part));
+}
+
+TEST_CASE("Plus turns, presses and taps edit individual octets without generating keys") {
+    const auto& m = *find_model(0x0084);
+    Ui ui(m);
+    ui.set_net(dhcp_net());
+    uint8_t keys[64] = {1, 0, 8, 0};
+    keys[11] = 1;
+    REQUIRE(key_states(m, keys, sizeof keys).at(7));
+    ui.on_key(5, true, 0);
+    REQUIRE(ui.page() == Ui::Page::Editor);
+    uint8_t turn[64] = {1, 3, 5, 0, 1, 1, 255, 2, 253};
+    uint8_t tap[64] = {1, 2, 14, 0, 1, 0, 144, 1, 60, 0};
+    uint8_t push[64] = {1, 3, 5, 0, 0, 0, 1, 0, 0};
+    for (auto r : {turn, tap, push}) CHECK(key_states(m, r, 64).empty());
+    ui.on_controls(turn, 8);
+    ui.on_controls(turn, 64);
+    ui.on_controls(tap, 64);
+    ui.on_key(5, true, 1);
+    ui.on_controls(push, 64);
+    ui.on_key(6, true, 2);
+    ui.on_key(7, true, 3);
+    ui.on_key(7, true, 4);
+    const auto ev = ui.on_key(7, true, 5);
+    REQUIRE(ev.kind == UiEvent::Kind::SetStatic);
+    CHECK(ip_to_string(ev.ip) == "11.254.4.184");
+    ui.prompt(7, "Confirm?", 6);
+    ui.on_controls(push, 64);
+    CHECK(ui.prompting());
+    CHECK(ui.on_key(7, true, 7).yes);
+}
+
+TEST_CASE("Ethernet-only Plus skips Wi-Fi setup and retains wired settings") {
+    Ui ui(*find_model(0x0084));
+    auto net = dhcp_net();
+    net.wifi_supported = false;
+    ui.set_net(net);
+    ui.on_key(6, true, 0);
+    REQUIRE(ui.page() == Ui::Page::Setup);
+    CHECK(ui.on_key(2, true, 1).kind == UiEvent::Kind::None);
+    CHECK(ui.page() == Ui::Page::Setup);
+    ui.on_key(1, true, 2);
+    CHECK(ui.page() == Ui::Page::Ethernet);
+}

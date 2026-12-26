@@ -10,6 +10,8 @@ constexpr size_t kReport = 1024;
 // Stream Deck MK.2 / MK.2 Scissor / Stream Deck (2019): 5x3, 72 px JPEG, rotated 180 degrees.
 const Model kGen2Fifteen{"Stream Deck MK.2", 5, 3, 72, Model::Format::Jpeg, Model::Header::Gen2,
                          true, true, false, false, 3, 0};
+const Model kPlus{"Stream Deck +", 4, 2, 120, Model::Format::Jpeg, Model::Header::Gen2,
+                  false, false, false, false, 3, 0, 4};
 // Stream Deck Mini (all revisions): 3x2, 80 px BMP, BGR, rotated 90 degrees and flipped.
 const Model kMini{"Stream Deck Mini", 3, 2, 80, Model::Format::Bmp, Model::Header::Gen1,
                   false, true, true, true, 0, 2835};
@@ -26,6 +28,8 @@ void put_u32(std::vector<uint8_t>& b, size_t at, uint32_t v) {
 
 const Model* find_model(uint16_t pid) {
     switch (pid) {
+        case 0x0084:
+            return &kPlus;
         case 0x0080:  // MK.2
         case 0x00a5:  // MK.2 Scissor
         case 0x006d:  // Stream Deck (2019)
@@ -78,7 +82,9 @@ std::vector<uint8_t> bmp(const Model& m, const std::vector<uint8_t>& pixels) {
 }
 
 std::vector<std::vector<uint8_t>> image_reports(const Model& m, int key, const std::vector<uint8_t>& image) {
-    const size_t header = m.header == Model::Header::Gen2 ? 8 : 16;
+    const bool strip = key >= m.keys();
+    if (key < 0 || key >= m.keys() + m.dials) return {};
+    const size_t header = !strip && m.header == Model::Header::Gen2 ? 8 : 16;
     const size_t payload = kReport - header;
     std::vector<std::vector<uint8_t>> out;
     size_t remaining = image.size();
@@ -87,7 +93,15 @@ std::vector<std::vector<uint8_t>> image_reports(const Model& m, int key, const s
         const size_t n = std::min(remaining, payload);
         const bool last = remaining <= payload;
         r[0] = 0x02;
-        if (m.header == Model::Header::Gen2) {
+        if (strip) {
+            r[1] = 0x0c;
+            put_u16(r, 2, (key - m.keys()) * 200);
+            put_u16(r, 6, 200);
+            put_u16(r, 8, 100);
+            r[10] = last;
+            put_u16(r, 11, part);
+            put_u16(r, 13, n);
+        } else if (m.header == Model::Header::Gen2) {
             r[1] = 0x07;
             r[2] = static_cast<uint8_t>(key);
             r[3] = last ? 1 : 0;
@@ -129,6 +143,8 @@ std::vector<uint8_t> brightness_report(const Model& m, int percent) {
 std::vector<bool> key_states(const Model& m, const uint8_t* report, size_t len) {
     std::vector<bool> keys;
     if (len < 1 || report[0] != 0x01) return keys;
+    // Gen2 shares report ID 1 with touch and encoder input.
+    if (m.header == Model::Header::Gen2 && (len < 2 || report[1] != 0)) return keys;
     const size_t start = 1 + static_cast<size_t>(m.key_data_offset);
     if (len < start + static_cast<size_t>(m.keys())) return keys;
     for (int i = 0; i < m.keys(); ++i) keys.push_back(report[start + i] != 0);
